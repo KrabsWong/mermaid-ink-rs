@@ -136,4 +136,16 @@ All diagrams below are generated directly by [`examples/generate_showcase.rs`](e
 
 ## License & Attribution
 
-Licensed under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [UPSTREAM.json](UPSTREAM.json) for upstream attribution to Beautiful Mermaid and Eclipse Layout Kernel (ELK).
+Licensed under the [MIT License](LICENSE).
+
+This project builds on and adapts work from the following open-source projects:
+
+- **[Beautiful Mermaid](https://github.com/lukilabs/beautiful-mermaid)** (MIT License, Copyright © 2026 Craft Docs) — original diagram parsing, layout adaptation, color palettes, and SVG styling ported to native Rust.
+- **[elk-rs](https://github.com/openedges/elk-rs)** / **[Eclipse Layout Kernel (ELK)](https://github.com/eclipse-elk/elk)** (`EPL-2.0 OR GPL-3.0-or-later`) — native Rust graph layout engine (`elk-layout`) powering layered node placement and orthogonal edge routing.
+- **Rust ecosystem crates**: `serde`, `serde_json`, and `regex` (`MIT OR Apache-2.0`).
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), [UPSTREAM.json](UPSTREAM.json), and [licenses/](licenses/) for full license texts and checksums.
+
+---
+
+*Built and driven by Gemini 4.*
