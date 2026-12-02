@@ -648,7 +648,13 @@ fn avoid_node_overlaps(nodes: &[PositionedNode], edges: &mut [PositionedEdge]) {
                     } else if b.x > a.x + 24.0 && n.x + n.width + CLEAR < b.x {
                         let detour_end = n.x + n.width + CLEAR;
                         edge.points[i].y = new_y;
-                        edge.points.insert(i + 1, Point { x: detour_end, y: new_y });
+                        edge.points.insert(
+                            i + 1,
+                            Point {
+                                x: detour_end,
+                                y: new_y,
+                            },
+                        );
                         edge.points.insert(i + 2, Point { x: detour_end, y });
                         i += 2;
                     }

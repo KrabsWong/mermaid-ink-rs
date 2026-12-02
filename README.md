@@ -1,5 +1,10 @@
 # mermaid-ink-rs
 
+[![CI](https://github.com/KrabsWong/mermaid-ink-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/KrabsWong/mermaid-ink-rs/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/mermaid-ink-rs.svg)](https://crates.io/crates/mermaid-ink-rs)
+[![Docs.rs](https://docs.rs/mermaid-ink-rs/badge.svg)](https://docs.rs/mermaid-ink-rs)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Pure Rust Mermaid diagram renderer with ELK orthogonal rounded routing, built-in themes, and self-contained SVG output — **zero JavaScript runtime, zero headless browser, zero network access**.
 
 Ported and extended from [Beautiful Mermaid](https://github.com/lukilabs/beautiful-mermaid) (MIT, Craft Docs) on top of native Rust [`elk-layout`](https://crates.io/crates/elk-layout).

@@ -155,7 +155,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 "#;
 
     let cases = [
-        ("architecture-flowchart-dark.svg", architecture_flowchart, "ink-dark"),
+        (
+            "architecture-flowchart-dark.svg",
+            architecture_flowchart,
+            "ink-dark",
+        ),
         ("industry-cycle-light.svg", industry_cycle, "ink-light"),
         ("payment-sequence-dark.svg", payment_sequence, "ink-dark"),
         ("order-state-light.svg", order_state, "ink-light"),

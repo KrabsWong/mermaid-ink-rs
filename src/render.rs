@@ -187,7 +187,12 @@ pub(crate) fn rounded_polyline_path(points: &[Point], radius: f64) -> String {
         let in_y = curr.y - (dy1 / len1) * r;
         let out_x = curr.x + (dx2 / len2) * r;
         let out_y = curr.y + (dy2 / len2) * r;
-        write!(d, " L {in_x},{in_y} Q {},{} {out_x},{out_y}", curr.x, curr.y).unwrap();
+        write!(
+            d,
+            " L {in_x},{in_y} Q {},{} {out_x},{out_y}",
+            curr.x, curr.y
+        )
+        .unwrap();
     }
     let last = points[points.len() - 1];
     write!(d, " L {},{}", last.x, last.y).unwrap();
@@ -329,9 +334,7 @@ fn normalized_edge_points(
     out_counts: &BTreeMap<&str, usize>,
 ) -> Vec<Point> {
     let mut points = edge.points.clone();
-    if points.len() < 2
-        || out_counts.get(edge.source.as_str()).copied().unwrap_or(0) != 1
-    {
+    if points.len() < 2 || out_counts.get(edge.source.as_str()).copied().unwrap_or(0) != 1 {
         return points;
     }
     let Some(src) = nodes.iter().find(|n| n.id == edge.source) else {
@@ -361,7 +364,10 @@ fn normalized_edge_points(
             return vec![
                 Point { x: sx, y: sy },
                 Point { x: sx, y: mid_y },
-                Point { x: last.x, y: mid_y },
+                Point {
+                    x: last.x,
+                    y: mid_y,
+                },
                 last,
             ];
         }
