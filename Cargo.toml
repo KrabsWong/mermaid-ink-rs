@@ -1,6 +1,6 @@
 [package]
 name = "mermaid-ink-rs"
-version = "0.1.0"
+version = "0.1.1"
 description = "Pure Rust Mermaid diagram renderer with ELK orthogonal rounded routing and built-in themes (no JS runtime)"
 license = "MIT"
 edition = "2024"
