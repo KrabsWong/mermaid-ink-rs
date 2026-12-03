@@ -157,13 +157,24 @@ fn group(out: &mut String, g: &PositionedGroup, p: &Palette) {
 }
 
 pub(crate) fn rounded_polyline_path(points: &[Point], radius: f64) -> String {
+    rounded_polyline_path_with_jumps(points, radius, &[], 0.0)
+}
+
+fn rounded_polyline_path_with_jumps(
+    points: &[Point],
+    radius: f64,
+    jumps: &[Vec<f64>],
+    jump_radius: f64,
+) -> String {
     if points.is_empty() {
         return String::new();
     }
     if points.len() == 1 {
         return format!("M {},{}", points[0].x, points[0].y);
     }
-    let mut d = format!("M {},{}", points[0].x, points[0].y);
+    let mut corner_radii = vec![0.0; points.len()];
+    let mut out_points = points.to_vec();
+    let mut in_points = points.to_vec();
     for i in 1..points.len() - 1 {
         let prev = points[i - 1];
         let curr = points[i];
@@ -179,23 +190,79 @@ pub(crate) fn rounded_polyline_path(points: &[Point], radius: f64) -> String {
         }
         let cross = (dx1 * dy2 - dy1 * dx2).abs();
         if cross / (len1 * len2) < 1e-3 {
-            write!(d, " L {},{}", curr.x, curr.y).unwrap();
             continue;
         }
         let r = radius.min(len1 * 0.45).min(len2 * 0.45);
-        let in_x = curr.x - (dx1 / len1) * r;
-        let in_y = curr.y - (dy1 / len1) * r;
-        let out_x = curr.x + (dx2 / len2) * r;
-        let out_y = curr.y + (dy2 / len2) * r;
-        write!(
-            d,
-            " L {in_x},{in_y} Q {},{} {out_x},{out_y}",
-            curr.x, curr.y
-        )
-        .unwrap();
+        corner_radii[i] = r;
+        in_points[i] = Point {
+            x: curr.x - (dx1 / len1) * r,
+            y: curr.y - (dy1 / len1) * r,
+        };
+        out_points[i] = Point {
+            x: curr.x + (dx2 / len2) * r,
+            y: curr.y + (dy2 / len2) * r,
+        };
     }
-    let last = points[points.len() - 1];
-    write!(d, " L {},{}", last.x, last.y).unwrap();
+
+    let mut d = format!("M {},{}", points[0].x, points[0].y);
+    for seg_idx in 0..points.len() - 1 {
+        let start = if seg_idx > 0 && corner_radii[seg_idx] > 0.0 {
+            out_points[seg_idx]
+        } else {
+            points[seg_idx]
+        };
+        let end = if seg_idx + 1 < points.len() - 1 && corner_radii[seg_idx + 1] > 0.0 {
+            in_points[seg_idx + 1]
+        } else {
+            points[seg_idx + 1]
+        };
+        let dx = end.x - start.x;
+        let dy = end.y - start.y;
+        if dy.abs() < 1e-3
+            && dx.abs() > 1e-3
+            && jump_radius > 0.0
+            && let Some(raw_xs) = jumps.get(seg_idx)
+        {
+            let min_x = start.x.min(end.x);
+            let max_x = start.x.max(end.x);
+            let dir_x = if end.x > start.x { 1.0 } else { -1.0 };
+            let sweep = usize::from(end.x > start.x);
+            let mut xs: Vec<f64> = raw_xs
+                .iter()
+                .copied()
+                .filter(|&x| x > min_x + 2.0 && x < max_x - 2.0)
+                .collect();
+            xs.sort_by(|a, b| (a * dir_x).total_cmp(&(b * dir_x)));
+            xs.dedup_by(|a, b| (*a - *b).abs() < 1.0);
+            let mut cursor = start.x;
+            for (k, &jx) in xs.iter().enumerate() {
+                let next_bound = xs.get(k + 1).copied().unwrap_or(end.x);
+                let dist_prev = (jx - cursor) * dir_x;
+                let dist_next = (next_bound - jx) * dir_x;
+                let r = jump_radius
+                    .min(dist_prev * 0.48)
+                    .min(dist_next * if k + 1 < xs.len() { 0.45 } else { 0.48 });
+                if r >= 1.5 {
+                    write!(
+                        d,
+                        " L {},{} A {r},{r} 0 0,{sweep} {},{}",
+                        jx - dir_x * r,
+                        start.y,
+                        jx + dir_x * r,
+                        start.y
+                    )
+                    .unwrap();
+                    cursor = jx + dir_x * r;
+                }
+            }
+        }
+        write!(d, " L {},{}", end.x, end.y).unwrap();
+        if seg_idx + 1 < points.len() - 1 && corner_radii[seg_idx + 1] > 0.0 {
+            let corner = points[seg_idx + 1];
+            let out_pt = out_points[seg_idx + 1];
+            write!(d, " Q {},{} {},{}", corner.x, corner.y, out_pt.x, out_pt.y).unwrap();
+        }
+    }
     d
 }
 fn midpoint(points: &[Point]) -> Point {
@@ -423,8 +490,34 @@ pub fn render_svg(graph: &PositionedGraph, options: &RenderOptions) -> Result<St
     for edge in &graph.edges {
         *out_counts.entry(edge.source.as_str()).or_insert(0) += 1;
     }
-    for edge in &graph.edges {
-        if edge.points.len() < 2 {
+    let polylines: Vec<Vec<Point>> = graph
+        .edges
+        .iter()
+        .map(|edge| {
+            if edge.points.len() < 2 {
+                Vec::new()
+            } else {
+                normalized_edge_points(edge, &graph.nodes, &out_counts)
+            }
+        })
+        .collect();
+    // Collect vertical segments across all edges to place bridge arcs on crossing horizontal segments.
+    let mut vertical_segments: Vec<(usize, f64, f64, f64)> = Vec::new();
+    for (edge_idx, pts) in polylines.iter().enumerate() {
+        for seg in pts.windows(2) {
+            if (seg[0].x - seg[1].x).abs() < 1e-3 && (seg[0].y - seg[1].y).abs() > 1e-3 {
+                vertical_segments.push((
+                    edge_idx,
+                    seg[0].x,
+                    seg[0].y.min(seg[1].y),
+                    seg[0].y.max(seg[1].y),
+                ));
+            }
+        }
+    }
+    for (edge_idx, edge) in graph.edges.iter().enumerate() {
+        let normalized = &polylines[edge_idx];
+        if normalized.len() < 2 {
             continue;
         }
         let color = style_color(&edge.inline_style, "stroke", &p.line)?;
@@ -437,8 +530,29 @@ pub fn render_svg(graph: &PositionedGraph, options: &RenderOptions) -> Result<St
         } else {
             "arrowhead"
         };
-        let normalized = normalized_edge_points(edge, &graph.nodes, &out_counts);
-        let path = rounded_polyline_path(&normalized, 9.0);
+        let jumps: Vec<Vec<f64>> = normalized
+            .windows(2)
+            .map(|seg| {
+                if (seg[0].y - seg[1].y).abs() >= 1e-3 || (seg[0].x - seg[1].x).abs() <= 1e-3 {
+                    return Vec::new();
+                }
+                let hx_min = seg[0].x.min(seg[1].x);
+                let hx_max = seg[0].x.max(seg[1].x);
+                let hy = seg[0].y;
+                vertical_segments
+                    .iter()
+                    .filter(|&&(other_idx, vx, vy_min, vy_max)| {
+                        other_idx != edge_idx
+                            && vx > hx_min + 1.0
+                            && vx < hx_max - 1.0
+                            && hy > vy_min + 1.0
+                            && hy < vy_max - 1.0
+                    })
+                    .map(|&(_, vx, _, _)| vx)
+                    .collect()
+            })
+            .collect();
+        let path = rounded_polyline_path_with_jumps(normalized, 9.0, &jumps, 4.5);
         write!(out,r#"<path class="edge" data-from="{}" data-to="{}" data-style="{}" data-arrow-start="{}" data-arrow-end="{}" d="{path}" fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round""#,escape(&edge.source),escape(&edge.target),escape(&edge.style),edge.has_arrow_start,edge.has_arrow_end).unwrap();
         if let Some(label) = &edge.label {
             write!(out, " data-label=\"{}\"", escape(label)).unwrap()
@@ -534,5 +648,79 @@ mod tests {
         let midpoint = midpoint(&[Point { x: 1.0, y: 2.0 }, Point { x: 1.0, y: 2.0 }]);
         assert_eq!(midpoint.x, 1.0);
         assert_eq!(midpoint.y, 2.0);
+    }
+    #[test]
+    fn crossing_orthogonal_edges_render_jump_arc() {
+        let graph = PositionedGraph {
+            width: 200.0,
+            height: 200.0,
+            groups: vec![],
+            nodes: vec![
+                PositionedNode {
+                    id: "A".into(),
+                    label: "A".into(),
+                    shape: "rectangle".into(),
+                    x: 10.0,
+                    y: 40.0,
+                    width: 40.0,
+                    height: 30.0,
+                    inline_style: BTreeMap::new(),
+                },
+                PositionedNode {
+                    id: "B".into(),
+                    label: "B".into(),
+                    shape: "rectangle".into(),
+                    x: 140.0,
+                    y: 40.0,
+                    width: 40.0,
+                    height: 30.0,
+                    inline_style: BTreeMap::new(),
+                },
+            ],
+            edges: vec![
+                PositionedEdge {
+                    source: "A".into(),
+                    target: "B".into(),
+                    label: None,
+                    style: "solid".into(),
+                    has_arrow_start: false,
+                    has_arrow_end: true,
+                    points: vec![Point { x: 50.0, y: 55.0 }, Point { x: 140.0, y: 55.0 }],
+                    label_position: None,
+                    inline_style: BTreeMap::new(),
+                },
+                PositionedEdge {
+                    source: "B".into(),
+                    target: "A".into(),
+                    label: None,
+                    style: "solid".into(),
+                    has_arrow_start: false,
+                    has_arrow_end: true,
+                    points: vec![Point { x: 95.0, y: 10.0 }, Point { x: 95.0, y: 120.0 }],
+                    label_position: None,
+                    inline_style: BTreeMap::new(),
+                },
+            ],
+        };
+        let svg = render_svg(&graph, &RenderOptions::default()).unwrap();
+        assert!(
+            svg.contains(" A 4.5,4.5 0 0,1 "),
+            "expected jump arc in SVG: {svg}"
+        );
+    }
+    #[test]
+    fn right_to_left_and_dense_crossings_shrink_jump_radius_cleanly() {
+        let points = vec![Point { x: 120.0, y: 50.0 }, Point { x: 20.0, y: 50.0 }];
+        // Two closely-spaced crossings (6px apart) on a right-to-left segment.
+        let path = rounded_polyline_path_with_jumps(&points, 9.0, &[vec![70.0, 76.0]], 4.5);
+        assert!(
+            path.contains("0 0,0 "),
+            "expected upward RTL sweep=0 arc: {path}"
+        );
+        // Radius must shrink below 4.5 so consecutive arcs do not overlap.
+        assert!(
+            !path.contains("A 4.5,4.5 0 0,0 71.5"),
+            "arcs would overlap: {path}"
+        );
     }
 }

@@ -520,20 +520,143 @@ fn align(nodes: &mut [PositionedNode], edges: &mut [PositionedEdge], dir: &str) 
         }
     }
 }
+fn align_group_columns(
+    nodes: &mut [PositionedNode],
+    edges: &mut [PositionedEdge],
+    groups: &[PositionedGroup],
+    dir: &str,
+) {
+    let horizontal = dir == "LR" || dir == "RL";
+    let connected: BTreeSet<_> = edges
+        .iter()
+        .flat_map(|e| {
+            [
+                (e.source.clone(), e.target.clone()),
+                (e.target.clone(), e.source.clone()),
+            ]
+        })
+        .collect();
+    for g in groups {
+        if !g.children.is_empty() {
+            align_group_columns(nodes, edges, &g.children, dir);
+            continue;
+        }
+        let member_indices: Vec<usize> = nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| {
+                let cx = n.x + n.width / 2.0;
+                let cy = n.y + n.height / 2.0;
+                cx >= g.x && cx <= g.x + g.width && cy >= g.y && cy <= g.y + g.height
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if member_indices.len() < 2 {
+            continue;
+        }
+        let has_internal_edge = member_indices.iter().any(|&i| {
+            member_indices
+                .iter()
+                .any(|&j| i != j && connected.contains(&(nodes[i].id.clone(), nodes[j].id.clone())))
+        });
+        if has_internal_edge {
+            continue;
+        }
+        let max_start = member_indices
+            .iter()
+            .map(|&i| if horizontal { nodes[i].x } else { nodes[i].y })
+            .fold(f64::NEG_INFINITY, f64::max);
+        let min_end = member_indices
+            .iter()
+            .map(|&i| {
+                if horizontal {
+                    nodes[i].x + nodes[i].width
+                } else {
+                    nodes[i].y + nodes[i].height
+                }
+            })
+            .fold(f64::INFINITY, f64::min);
+        if max_start >= min_end {
+            continue;
+        }
+        let min_start = member_indices
+            .iter()
+            .map(|&i| if horizontal { nodes[i].x } else { nodes[i].y })
+            .fold(f64::INFINITY, f64::min);
+        let max_end = member_indices
+            .iter()
+            .map(|&i| {
+                if horizontal {
+                    nodes[i].x + nodes[i].width
+                } else {
+                    nodes[i].y + nodes[i].height
+                }
+            })
+            .fold(f64::NEG_INFINITY, f64::max);
+        let target_center = (min_start + max_end) / 2.0;
+        let mut deltas = BTreeMap::new();
+        for &i in &member_indices {
+            let cur_center = if horizontal {
+                nodes[i].x + nodes[i].width / 2.0
+            } else {
+                nodes[i].y + nodes[i].height / 2.0
+            };
+            let delta = target_center - cur_center;
+            if delta.abs() > 0.5 {
+                if horizontal {
+                    nodes[i].x += delta;
+                } else {
+                    nodes[i].y += delta;
+                }
+                deltas.insert(nodes[i].id.clone(), delta);
+            }
+        }
+        for e in edges.iter_mut() {
+            if e.points.len() < 2 {
+                continue;
+            }
+            if let Some(&delta) = deltas.get(&e.source) {
+                if horizontal {
+                    e.points[0].x += delta;
+                } else {
+                    e.points[0].y += delta;
+                }
+            }
+            if let Some(&delta) = deltas.get(&e.target) {
+                let last = e.points.len() - 1;
+                if horizontal {
+                    e.points[last].x += delta;
+                } else {
+                    e.points[last].y += delta;
+                }
+            }
+        }
+    }
+}
+
 fn pad_groups(nodes: &[PositionedNode], groups: &mut [PositionedGroup]) {
     const MIN_PAD: f64 = 12.0;
     const PAD: f64 = 16.0;
     const TOP_PAD: f64 = 44.0;
+    const MAX_EXCESS: f64 = 32.0;
     for g in groups {
         pad_groups(nodes, &mut g.children);
         let mut left = g.x;
         let mut right = g.x + g.width;
         let mut top = g.y;
         let mut bottom = g.y + g.height;
+        let mut min_x = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
         for n in nodes {
             let cx = n.x + n.width / 2.0;
             let cy = n.y + n.height / 2.0;
             if cx >= g.x && cx <= g.x + g.width && cy >= g.y && cy <= g.y + g.height {
+                min_x = min_x.min(n.x);
+                max_x = max_x.max(n.x + n.width);
+                min_y = min_y.min(n.y);
+                max_y = max_y.max(n.y + n.height);
                 if n.x - left < MIN_PAD {
                     left = n.x - PAD;
                 }
@@ -549,6 +672,10 @@ fn pad_groups(nodes: &[PositionedNode], groups: &mut [PositionedGroup]) {
             }
         }
         for c in &g.children {
+            min_x = min_x.min(c.x);
+            max_x = max_x.max(c.x + c.width);
+            min_y = min_y.min(c.y);
+            max_y = max_y.max(c.y + c.height);
             if c.x - left < MIN_PAD {
                 left = c.x - PAD;
             }
@@ -560,6 +687,25 @@ fn pad_groups(nodes: &[PositionedNode], groups: &mut [PositionedGroup]) {
             }
             if bottom - (c.y + c.height) < MIN_PAD {
                 bottom = c.y + c.height + PAD;
+            }
+        }
+        if min_x.is_finite() {
+            if min_x - left > MAX_EXCESS {
+                left = min_x - PAD;
+            }
+            let label_min_right = if g.label.is_empty() {
+                f64::NEG_INFINITY
+            } else {
+                left + measure_multiline_text(&g.label, 13.0, 600).width + PAD * 2.0
+            };
+            if right - max_x > MAX_EXCESS {
+                right = (max_x + PAD).max(label_min_right);
+            }
+            if min_y - top > TOP_PAD + MAX_EXCESS {
+                top = min_y - TOP_PAD;
+            }
+            if bottom - max_y > MAX_EXCESS {
+                bottom = max_y + PAD;
             }
         }
         g.x = left;
@@ -684,6 +830,13 @@ fn avoid_node_overlaps(nodes: &[PositionedNode], edges: &mut [PositionedEdge]) {
     }
 }
 
+struct PlannedBundle<'a> {
+    fixed: &'a PositionedNode,
+    targets: Vec<(usize, &'a PositionedNode)>,
+    ideal_junction: f64,
+    gap_span: f64,
+}
+
 fn bundle(
     edges: &mut [PositionedEdge],
     nodes: &[PositionedNode],
@@ -691,6 +844,8 @@ fn bundle(
     dir: &str,
 ) {
     let mut processed = BTreeSet::new();
+    let horizontal = dir == "LR" || dir == "RL";
+    let reverse = dir == "RL" || dir == "BT";
     // Preserve original edge encounter order, matching JavaScript Map.
     for fan_in in [false, true] {
         let mut keys = Vec::new();
@@ -703,6 +858,7 @@ fn bundle(
                 keys.push(key.clone());
             }
         }
+        let mut plans = Vec::new();
         for key in keys {
             let group: Vec<_> = edges
                 .iter()
@@ -751,8 +907,6 @@ fn bundle(
             if targets.len() < 2 {
                 continue;
             }
-            let horizontal = dir == "LR" || dir == "RL";
-            let reverse = dir == "RL" || dir == "BT";
             let main = |n: &PositionedNode| if horizontal { n.x } else { n.y };
             let size = |n: &PositionedNode| if horizontal { n.width } else { n.height };
             let fixed_main = main(fixed) + if fan_in != reverse { 0.0 } else { size(fixed) };
@@ -765,44 +919,294 @@ fn bundle(
             } else {
                 others.iter().copied().fold(f64::INFINITY, f64::min)
             };
-            let junction = adjust(
-                (fixed_main + nearest) / 2.0,
-                fixed.x + fixed.width / 2.0,
-                fixed.y + fixed.height / 2.0,
-                groups,
-                dir,
-            );
-            for (i, other) in targets {
-                let (source, target) = if fan_in {
-                    (other, fixed)
+            plans.push(PlannedBundle {
+                fixed,
+                targets,
+                ideal_junction: (fixed_main + nearest) / 2.0,
+                gap_span: (fixed_main - nearest).abs(),
+            });
+        }
+        // Space out bundles that share the same inter-layer channel so vertical/horizontal
+        // trunks do not overlap.
+        plans.sort_by(|a, b| {
+            a.ideal_junction.total_cmp(&b.ideal_junction).then_with(|| {
+                let ca = if horizontal {
+                    a.fixed.y + a.fixed.height / 2.0
                 } else {
-                    (fixed, other)
+                    a.fixed.x + a.fixed.width / 2.0
                 };
-                if horizontal {
-                    let sx = source.x + if reverse { 0.0 } else { source.width };
-                    let sy = source.y + source.height / 2.0;
-                    let tx = target.x + if reverse { target.width } else { 0.0 };
-                    let ty = target.y + target.height / 2.0;
-                    edges[i].points = vec![
-                        Point { x: sx, y: sy },
-                        Point { x: junction, y: sy },
-                        Point { x: junction, y: ty },
-                        Point { x: tx, y: ty },
-                    ];
+                let cb = if horizontal {
+                    b.fixed.y + b.fixed.height / 2.0
                 } else {
-                    let sx = source.x + source.width / 2.0;
-                    let sy = source.y + if reverse { 0.0 } else { source.height };
-                    let tx = target.x + target.width / 2.0;
-                    let ty = target.y + if reverse { target.height } else { 0.0 };
-                    edges[i].points = vec![
-                        Point { x: sx, y: sy },
-                        Point { x: sx, y: junction },
-                        Point { x: tx, y: junction },
-                        Point { x: tx, y: ty },
-                    ];
+                    b.fixed.x + b.fixed.width / 2.0
+                };
+                ca.total_cmp(&cb)
+            })
+        });
+        let mut start = 0;
+        while start < plans.len() {
+            let mut end = start + 1;
+            while end < plans.len()
+                && (plans[end].ideal_junction - plans[end - 1].ideal_junction).abs() < 36.0
+            {
+                end += 1;
+            }
+            let count = end - start;
+            let mean = plans[start..end]
+                .iter()
+                .map(|p| p.ideal_junction)
+                .sum::<f64>()
+                / count as f64;
+            let min_gap = plans[start..end]
+                .iter()
+                .map(|p| p.gap_span)
+                .fold(f64::INFINITY, f64::min);
+            let step = if count > 1 {
+                ((min_gap - 64.0) / (count - 1) as f64).clamp(10.0, 28.0)
+            } else {
+                0.0
+            };
+            let span = step * (count.saturating_sub(1)) as f64;
+
+            // Order trunks within the channel to minimize horizontal-vertical crossings.
+            let mut order: Vec<usize> = (0..count).collect();
+            if count > 1 {
+                let cross_pos = |n: &PositionedNode| {
+                    if horizontal {
+                        n.y + n.height / 2.0
+                    } else {
+                        n.x + n.width / 2.0
+                    }
+                };
+                let spans: Vec<(f64, Vec<f64>, f64, f64)> = plans[start..end]
+                    .iter()
+                    .map(|p| {
+                        let fc = cross_pos(p.fixed);
+                        let tcs: Vec<f64> = p.targets.iter().map(|(_, n)| cross_pos(n)).collect();
+                        let lo = tcs.iter().copied().fold(fc, f64::min);
+                        let hi = tcs.iter().copied().fold(fc, f64::max);
+                        (fc, tcs, lo, hi)
+                    })
+                    .collect();
+                // Cost when `a` has a smaller junction coordinate than `b`.
+                let pair_cost = |a: usize, b: usize| -> usize {
+                    let (fc_a, ref tcs_a, lo_a, hi_a) = spans[a];
+                    let (fc_b, ref tcs_b, lo_b, hi_b) = spans[b];
+                    if fan_in == reverse {
+                        let c1 = usize::from(fc_b > lo_a + 1.0 && fc_b < hi_a - 1.0);
+                        let c2 = tcs_a
+                            .iter()
+                            .filter(|&&t| t > lo_b + 1.0 && t < hi_b - 1.0)
+                            .count();
+                        c1 + c2
+                    } else {
+                        let c1 = usize::from(fc_a > lo_b + 1.0 && fc_a < hi_b - 1.0);
+                        let c2 = tcs_b
+                            .iter()
+                            .filter(|&&t| t > lo_a + 1.0 && t < hi_a - 1.0)
+                            .count();
+                        c1 + c2
+                    }
+                };
+                let total_cost = |ord: &[usize]| -> usize {
+                    (0..ord.len())
+                        .flat_map(|i| ((i + 1)..ord.len()).map(move |j| (i, j)))
+                        .map(|(i, j)| pair_cost(ord[i], ord[j]))
+                        .sum()
+                };
+                let mut cur_cost = total_cost(&order);
+                let mut improved = true;
+                while improved {
+                    improved = false;
+                    for i in 0..count {
+                        for j in (i + 1)..count {
+                            order.swap(i, j);
+                            let next_cost = total_cost(&order);
+                            if next_cost < cur_cost {
+                                cur_cost = next_cost;
+                                improved = true;
+                            } else {
+                                order.swap(i, j);
+                            }
+                        }
+                    }
                 }
-                if !fan_in {
-                    processed.insert(i);
+            }
+
+            for (offset, &local_idx) in order.iter().enumerate() {
+                let plan = &plans[start + local_idx];
+                let raw_junction = if count == 1 {
+                    plan.ideal_junction
+                } else {
+                    mean - span / 2.0 + offset as f64 * step
+                };
+                let junction = adjust(
+                    raw_junction,
+                    plan.fixed.x + plan.fixed.width / 2.0,
+                    plan.fixed.y + plan.fixed.height / 2.0,
+                    groups,
+                    dir,
+                );
+                for &(i, other) in &plan.targets {
+                    let (source, target) = if fan_in {
+                        (other, plan.fixed)
+                    } else {
+                        (plan.fixed, other)
+                    };
+                    if horizontal {
+                        let sx = source.x + if reverse { 0.0 } else { source.width };
+                        let sy = source.y + source.height / 2.0;
+                        let tx = target.x + if reverse { target.width } else { 0.0 };
+                        let ty = target.y + target.height / 2.0;
+                        edges[i].points = vec![
+                            Point { x: sx, y: sy },
+                            Point { x: junction, y: sy },
+                            Point { x: junction, y: ty },
+                            Point { x: tx, y: ty },
+                        ];
+                    } else {
+                        let sx = source.x + source.width / 2.0;
+                        let sy = source.y + if reverse { 0.0 } else { source.height };
+                        let tx = target.x + target.width / 2.0;
+                        let ty = target.y + if reverse { target.height } else { 0.0 };
+                        edges[i].points = vec![
+                            Point { x: sx, y: sy },
+                            Point { x: sx, y: junction },
+                            Point { x: tx, y: junction },
+                            Point { x: tx, y: ty },
+                        ];
+                    }
+                    if !fan_in {
+                        processed.insert(i);
+                    }
+                }
+            }
+            start = end;
+        }
+    }
+}
+
+/// Distribute incoming ports along a target node's edge when multiple distinct
+/// routes converge on the same non-diamond target, preventing overlapping final segments.
+fn distribute_target_ports(edges: &mut [PositionedEdge], nodes: &[PositionedNode], dir: &str) {
+    let horizontal = dir == "LR" || dir == "RL";
+    let mut by_target: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (i, edge) in edges.iter().enumerate() {
+        if edge.source != edge.target
+            && edge.points.len() >= 2
+            && edge.label.as_ref().is_none_or(|l| l.is_empty())
+        {
+            by_target.entry(edge.target.clone()).or_default().push(i);
+        }
+    }
+    for (target_id, indices) in by_target {
+        if indices.len() < 2 {
+            continue;
+        }
+        let Some(target) = nodes.iter().find(|n| n.id == target_id) else {
+            continue;
+        };
+        if target.shape == "diamond" {
+            continue;
+        }
+        // Only distribute edges whose final segment approaches orthogonally along the flow axis.
+        let mut eligible: Vec<(usize, f64)> = indices
+            .into_iter()
+            .filter_map(|i| {
+                let pts = &edges[i].points;
+                let n = pts.len();
+                let last = pts[n - 1];
+                let prev = pts[n - 2];
+                let aligned = if horizontal {
+                    (last.y - prev.y).abs() < 1.5 && (last.x - prev.x).abs() > 4.0
+                } else {
+                    (last.x - prev.x).abs() < 1.5 && (last.y - prev.y).abs() > 4.0
+                };
+                if !aligned {
+                    return None;
+                }
+                let src_cross = nodes
+                    .iter()
+                    .find(|nd| nd.id == edges[i].source)
+                    .map(|nd| {
+                        if horizontal {
+                            nd.y + nd.height / 2.0
+                        } else {
+                            nd.x + nd.width / 2.0
+                        }
+                    })
+                    .unwrap_or(if horizontal { prev.y } else { prev.x });
+                Some((i, src_cross))
+            })
+            .collect();
+        if eligible.len() < 2 {
+            continue;
+        }
+        // If all eligible edges already share a single fan-in junction trunk, keep them merged.
+        let first_junction = {
+            let pts = &edges[eligible[0].0].points;
+            let p = pts[pts.len() - 2];
+            if horizontal { p.x } else { p.y }
+        };
+        let shared_fan_in = eligible.iter().all(|&(i, _)| {
+            let pts = &edges[i].points;
+            pts.len() == 4
+                && (if horizontal {
+                    pts[pts.len() - 2].x
+                } else {
+                    pts[pts.len() - 2].y
+                } - first_junction)
+                    .abs()
+                    < 1.0
+        });
+        if shared_fan_in {
+            continue;
+        }
+        eligible.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+        let count = eligible.len();
+        let (center, node_span) = if horizontal {
+            (target.y + target.height / 2.0, target.height)
+        } else {
+            (target.x + target.width / 2.0, target.width)
+        };
+        let usable = (node_span - 12.0).max(0.0).min((count - 1) as f64 * 9.0);
+        if usable < 2.0 {
+            continue;
+        }
+        for (slot, &(edge_idx, _)) in eligible.iter().enumerate() {
+            let port = center - usable / 2.0 + usable * (slot as f64) / ((count - 1) as f64);
+            let pts = &mut edges[edge_idx].points;
+            if pts.len() == 2 {
+                let start = pts[0];
+                let end = pts[1];
+                let mid = if horizontal {
+                    (start.x + end.x) / 2.0
+                } else {
+                    (start.y + end.y) / 2.0
+                };
+                *pts = if horizontal {
+                    vec![
+                        start,
+                        Point { x: mid, y: start.y },
+                        Point { x: mid, y: port },
+                        Point { x: end.x, y: port },
+                    ]
+                } else {
+                    vec![
+                        start,
+                        Point { x: start.x, y: mid },
+                        Point { x: port, y: mid },
+                        Point { x: port, y: end.y },
+                    ]
+                };
+            } else {
+                let n = pts.len();
+                if horizontal {
+                    pts[n - 1].y = port;
+                    pts[n - 2].y = port;
+                } else {
+                    pts[n - 1].x = port;
+                    pts[n - 2].x = port;
                 }
             }
         }
@@ -953,8 +1357,10 @@ pub fn extract_layout(result: &Value, graph: &Graph) -> Result<PositionedGraph, 
         return Err("ELK did not return every requested edge".into());
     }
     align(&mut nodes, &mut edges, &graph.direction);
+    align_group_columns(&mut nodes, &mut edges, &groups, &graph.direction);
     pad_groups(&nodes, &mut groups);
     bundle(&mut edges, &nodes, &groups, &graph.direction);
+    distribute_target_ports(&mut edges, &nodes, &graph.direction);
     avoid_node_overlaps(&nodes, &mut edges);
     for edge in &mut edges {
         if let Some(node) = nodes.iter().find(|n| n.id == edge.source) {
@@ -1015,5 +1421,128 @@ mod tests {
         let points = &graph.edges[0].points;
         assert!((points[1].x - 3.0).abs() < 1e-6);
         assert!((points[2].x - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn bipartite_bundles_separate_channels_and_target_ports() {
+        let nodes = vec![
+            PositionedNode {
+                id: "S1".into(),
+                label: "S1".into(),
+                shape: "rectangle".into(),
+                x: 0.0,
+                y: 0.0,
+                width: 80.0,
+                height: 40.0,
+                inline_style: BTreeMap::new(),
+            },
+            PositionedNode {
+                id: "S2".into(),
+                label: "S2".into(),
+                shape: "rectangle".into(),
+                x: 0.0,
+                y: 80.0,
+                width: 80.0,
+                height: 40.0,
+                inline_style: BTreeMap::new(),
+            },
+            PositionedNode {
+                id: "T1".into(),
+                label: "T1".into(),
+                shape: "rectangle".into(),
+                x: 240.0,
+                y: 0.0,
+                width: 80.0,
+                height: 40.0,
+                inline_style: BTreeMap::new(),
+            },
+            PositionedNode {
+                id: "T2".into(),
+                label: "T2".into(),
+                shape: "rectangle".into(),
+                x: 240.0,
+                y: 80.0,
+                width: 80.0,
+                height: 40.0,
+                inline_style: BTreeMap::new(),
+            },
+        ];
+        let mk_edge = |s: &str, t: &str| PositionedEdge {
+            source: s.into(),
+            target: t.into(),
+            label: None,
+            style: "solid".into(),
+            has_arrow_start: false,
+            has_arrow_end: true,
+            points: vec![Point { x: 80.0, y: 20.0 }, Point { x: 240.0, y: 20.0 }],
+            label_position: None,
+            inline_style: BTreeMap::new(),
+        };
+        let mut edges = vec![
+            mk_edge("S1", "T1"),
+            mk_edge("S1", "T2"),
+            mk_edge("S2", "T1"),
+            mk_edge("S2", "T2"),
+        ];
+        bundle(&mut edges, &nodes, &[], "LR");
+        distribute_target_ports(&mut edges, &nodes, "LR");
+        // S1 and S2 trunks must use distinct vertical channel x coordinates.
+        assert!((edges[0].points[1].x - edges[2].points[1].x).abs() >= 10.0);
+        // Edges landing on T1 must use distinct target port y coordinates.
+        assert!((edges[0].points[3].y - edges[2].points[3].y).abs() >= 5.0);
+    }
+
+    #[test]
+    fn tb_bundles_and_subgraph_column_alignment_work_together() {
+        let mut nodes = vec![
+            PositionedNode {
+                id: "N1".into(),
+                label: "Wide Node".into(),
+                shape: "rectangle".into(),
+                x: 40.0,
+                y: 60.0,
+                width: 200.0,
+                height: 40.0,
+                inline_style: BTreeMap::new(),
+            },
+            PositionedNode {
+                id: "N2".into(),
+                label: "Narrow".into(),
+                shape: "rectangle".into(),
+                x: 110.0,
+                y: 120.0,
+                width: 100.0,
+                height: 40.0,
+                inline_style: BTreeMap::new(),
+            },
+        ];
+        let mut groups = vec![PositionedGroup {
+            id: "G".into(),
+            label: "Group".into(),
+            x: 24.0,
+            y: 16.0,
+            width: 340.0,
+            height: 180.0,
+            children: vec![],
+        }];
+        let mut edges = vec![PositionedEdge {
+            source: "N1".into(),
+            target: "Out".into(),
+            label: None,
+            style: "solid".into(),
+            has_arrow_start: false,
+            has_arrow_end: true,
+            points: vec![Point { x: 240.0, y: 80.0 }, Point { x: 400.0, y: 80.0 }],
+            label_position: None,
+            inline_style: BTreeMap::new(),
+        }];
+        align_group_columns(&mut nodes, &mut edges, &groups, "LR");
+        pad_groups(&nodes, &mut groups);
+        // N1 and N2 should share the same horizontal center after column alignment.
+        let c1 = nodes[0].x + nodes[0].width / 2.0;
+        let c2 = nodes[1].x + nodes[1].width / 2.0;
+        assert!((c1 - c2).abs() < 1e-6);
+        // Oversized group box (340px) should tighten around the 200px node + 32px padding.
+        assert!((groups[0].width - 232.0).abs() < 1e-6);
     }
 }
