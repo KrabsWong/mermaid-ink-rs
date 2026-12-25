@@ -1,6 +1,6 @@
 [package]
 name = "mermaid-ink-rs"
-version = "0.1.1"
+version = "0.2.0"
 description = "Pure Rust Mermaid diagram renderer with ELK orthogonal rounded routing and built-in themes (no JS runtime)"
 license = "MIT"
 edition = "2024"
@@ -8,7 +8,7 @@ repository = "https://github.com/KrabsWong/mermaid-ink-rs"
 readme = "README.md"
 keywords = ["mermaid", "diagram", "svg", "flowchart", "elk"]
 categories = ["visualization", "rendering", "graphics"]
-include = ["src/**", "tests/**", "examples/**", "assets/**", "Cargo.toml", "LICENSE", "*.md", "UPSTREAM.json"]
+include = ["src/**", "tests/**", "examples/**", "assets/**", "Cargo.toml", "LICENSE", "/*.md", "UPSTREAM.json"]
 
 [dependencies]
 org-eclipse-elk-alg-layered = "=0.12.2"
