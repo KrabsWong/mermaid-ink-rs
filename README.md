@@ -1,5 +1,7 @@
 # mermaid-ink-rs
 
+https://crates.io/crates/mermaid-ink-rs
+
 [![CI](https://github.com/KrabsWong/mermaid-ink-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/KrabsWong/mermaid-ink-rs/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/mermaid-ink-rs.svg)](https://crates.io/crates/mermaid-ink-rs)
 [![Docs.rs](https://docs.rs/mermaid-ink-rs/badge.svg)](https://docs.rs/mermaid-ink-rs)
