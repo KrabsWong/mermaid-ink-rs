@@ -7,19 +7,33 @@
 //! # Ok::<(), String>(())
 //! ```
 //!
-//! This preview supports flowchart, state, sequence, class, ER, and XY diagrams.
+//! This preview supports flowchart, state, sequence, class, ER, XY, pie, quadrant,
+//! packet, timeline, Gantt, Git graph, mindmap, requirement, C4, Sankey, block,
+//! and architecture diagrams.
 //! It does not claim complete Mermaid syntax compatibility or pixel-identical font
 //! rendering. No JavaScript engine or network access is used at runtime.
+pub mod architecture;
+pub mod block;
+pub mod c4;
 pub mod class;
 mod elk;
 pub mod er;
+pub mod gantt;
+pub mod gitgraph;
 pub mod layout;
 pub mod metrics;
+pub mod mindmap;
+pub mod packet;
 pub mod parser;
+pub mod pie;
+pub mod quadrant;
 pub mod render;
+pub mod requirement;
+pub mod sankey;
 pub mod sequence;
 pub mod state;
 pub mod theme;
+pub mod timeline;
 pub mod types;
 pub mod xychart;
 pub use types::{DiagramColors, PositionedGraph, RenderOptions};
@@ -76,8 +90,48 @@ pub fn render(source: &str, options: &RenderOptions) -> Result<String, String> {
     if header.eq_ignore_ascii_case("erDiagram") {
         return er::render(&decoded, options);
     }
-    if header.to_ascii_lowercase().starts_with("xychart") {
+    let lower = header.to_ascii_lowercase();
+    if lower == "pie" || lower.starts_with("pie ") {
+        return pie::render(&decoded, options);
+    }
+    if lower == "quadrantchart" {
+        return quadrant::render(&decoded, options);
+    }
+    if lower == "packet-beta" || lower == "packet" {
+        return packet::render(&decoded, options);
+    }
+    if lower == "timeline" {
+        return timeline::render(&decoded, options);
+    }
+    if lower.starts_with("xychart") {
         return xychart::render(&decoded, options);
+    }
+    if lower == "gantt" || lower.starts_with("gantt ") {
+        return gantt::render(&decoded, options);
+    }
+    if lower == "gitgraph" || lower.starts_with("gitgraph ") || lower.starts_with("gitgraph:") {
+        return gitgraph::render(&decoded, options);
+    }
+    if lower == "mindmap" || lower.starts_with("mindmap ") {
+        return mindmap::render(&decoded, options);
+    }
+    if lower == "requirementdiagram" {
+        return requirement::render(&decoded, options);
+    }
+    if matches!(
+        lower.as_str(),
+        "c4context" | "c4container" | "c4component" | "c4dynamic" | "c4deployment"
+    ) {
+        return c4::render(&decoded, options);
+    }
+    if matches!(lower.as_str(), "sankey-beta" | "sankey") {
+        return sankey::render(&decoded, options);
+    }
+    if matches!(lower.as_str(), "block-beta" | "block") {
+        return block::render(&decoded, options);
+    }
+    if matches!(lower.as_str(), "architecture-beta" | "architecture") {
+        return architecture::render(&decoded, options);
     }
     render::render_svg(&layout(source, options)?, options)
 }

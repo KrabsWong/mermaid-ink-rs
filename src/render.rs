@@ -85,6 +85,48 @@ fn line_content(line: &str) -> String {
     emit(&mut out, &line[previous..], active);
     out
 }
+/// Render plain multiline text with XML escaping only (no inline formatting tags).
+pub(crate) fn plain_text(
+    text: &str,
+    x: f64,
+    y: f64,
+    size: f64,
+    weight: u16,
+    color: &str,
+    anchor: &str,
+) -> String {
+    let anchor_attr = if anchor == "start" {
+        ""
+    } else {
+        match anchor {
+            "middle" => " text-anchor=\"middle\"",
+            "end" => " text-anchor=\"end\"",
+            _ => "",
+        }
+    };
+    let attrs =
+        format!("font-size=\"{size}\" font-weight=\"{weight}\" fill=\"{color}\"{anchor_attr}");
+    let lines: Vec<_> = text.split('\n').collect();
+    if lines.len() == 1 {
+        return format!(
+            "<text x=\"{x}\" y=\"{y}\" {attrs} dy=\"{}\">{}</text>",
+            size * 0.35,
+            escape(text)
+        );
+    }
+    let mut out = format!("<text x=\"{x}\" y=\"{y}\" {attrs}>");
+    let line_height = size * 1.3;
+    for (i, line) in lines.iter().enumerate() {
+        let dy = if i == 0 {
+            -((lines.len() - 1) as f64 / 2.0) * line_height + size * 0.35
+        } else {
+            line_height
+        };
+        write!(out, "<tspan x=\"{x}\" dy=\"{dy}\">{}</tspan>", escape(line)).unwrap();
+    }
+    out.push_str("</text>");
+    out
+}
 pub(crate) fn text(
     text: &str,
     x: f64,

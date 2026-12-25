@@ -63,6 +63,34 @@ fn mix(fg: [u8; 3], bg: [u8; 3], weight: f64) -> String {
     hex([0, 1, 2]
         .map(|i| (f64::from(fg[i]) * weight + f64::from(bg[i]) * (1.0 - weight)).round() as u8))
 }
+pub(crate) fn luminance(input: &str) -> Result<f64, String> {
+    let linear = |channel: f64| {
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let [r, g, b] = rgb(input)?.map(|v| linear(f64::from(v) / 255.0));
+    Ok(0.2126 * r + 0.7152 * g + 0.0722 * b)
+}
+/// Pick the palette text or background color with the strongest contrast on `fill`.
+pub(crate) fn readable_on(fill: &str, palette: &Palette) -> Result<String, String> {
+    let fill_l = luminance(fill)?;
+    let contrast = |other: f64| {
+        let (hi, lo) = if fill_l > other {
+            (fill_l, other)
+        } else {
+            (other, fill_l)
+        };
+        (hi + 0.05) / (lo + 0.05)
+    };
+    if contrast(luminance(&palette.text)?) >= contrast(luminance(&palette.bg)?) {
+        Ok(palette.text.clone())
+    } else {
+        Ok(palette.bg.clone())
+    }
+}
 pub(crate) fn resolve(colors: &DiagramColors) -> Result<Palette, String> {
     let fg = rgb(&colors.fg)?;
     let bg = rgb(&colors.bg)?;

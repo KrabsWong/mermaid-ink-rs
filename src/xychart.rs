@@ -132,7 +132,7 @@ pub struct PositionedChart {
 }
 
 static HEADER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(?i-u:xychart)(?:-beta)?(?:\s+(horizontal))?$").unwrap());
+    LazyLock::new(|| Regex::new(r"^(?i-u:xychart(?:-beta)?)(?:\s+(?i-u:(horizontal)))?$").unwrap());
 static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^title\s+"([^"]+)"$"#).unwrap());
 static CATEGORIES: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"^x-axis\s+(?:"([^"]*)"\s*)?\[([^\]]+)\]$"#).unwrap());
@@ -682,7 +682,7 @@ fn hex(c: [f64; 3]) -> String {
         c[2].round().clamp(0.0, 255.0) as u8
     )
 }
-fn mix(bg: &str, fg: &str, ratio: f64) -> Result<String, String> {
+pub(crate) fn mix(bg: &str, fg: &str, ratio: f64) -> Result<String, String> {
     let b = rgb(bg)?;
     let f = rgb(fg)?;
     Ok(hex([0, 1, 2].map(|i| b[i] * (1.0 - ratio) + f[i] * ratio)))
@@ -731,7 +731,7 @@ fn hsl_hex(h: f64, s: f64, l: f64) -> String {
     };
     hex(v.map(|a| (a + m) * 255.0))
 }
-fn series_color(index: usize, accent: &str, bg: &str) -> Result<String, String> {
+pub(crate) fn series_color(index: usize, accent: &str, bg: &str) -> Result<String, String> {
     if index == 0 {
         return theme::color(accent);
     }

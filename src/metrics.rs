@@ -137,6 +137,141 @@ pub fn measure_multiline_text(text: &str, font_size: f64, font_weight: u16) -> M
     }
 }
 
+/// Greedy word-aware wrapping for Latin text and character-aware wrapping for
+/// CJK/full-width text. Latin words are only split when a single word exceeds
+/// the available width. A 22% safety margin keeps lines clear of card borders.
+pub(crate) fn wrap_text(
+    text: &str,
+    max_width: f64,
+    font_size: f64,
+    font_weight: u16,
+) -> Vec<String> {
+    if max_width <= 0.0 {
+        return text.split('\n').map(str::to_owned).collect();
+    }
+    let limit = max_width * 0.78;
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        if paragraph.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let tokens = wrap_tokens(paragraph);
+        let mut current = String::new();
+        let mut pending_space = String::new();
+        for token in tokens {
+            if token.chars().all(char::is_whitespace) {
+                if !current.is_empty() {
+                    pending_space.push_str(&token);
+                }
+                continue;
+            }
+            let fits_alone = measure_text_width(&token, font_size, font_weight) <= limit;
+            if current.is_empty() {
+                if fits_alone {
+                    current.push_str(&token);
+                } else {
+                    split_word(
+                        &token,
+                        &mut lines,
+                        &mut current,
+                        limit,
+                        font_size,
+                        font_weight,
+                    );
+                }
+                pending_space.clear();
+                continue;
+            }
+            let mut candidate =
+                String::with_capacity(current.len() + pending_space.len() + token.len());
+            candidate.push_str(&current);
+            candidate.push_str(&pending_space);
+            candidate.push_str(&token);
+            if measure_text_width(&candidate, font_size, font_weight) <= limit {
+                current = candidate;
+            } else {
+                lines.push(std::mem::take(&mut current));
+                if fits_alone {
+                    current.push_str(&token);
+                } else {
+                    split_word(
+                        &token,
+                        &mut lines,
+                        &mut current,
+                        limit,
+                        font_size,
+                        font_weight,
+                    );
+                }
+            }
+            pending_space.clear();
+        }
+        lines.push(current);
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}
+
+fn is_breakable_char(character: char) -> bool {
+    char_width(character) >= 2.0
+}
+
+/// Split a paragraph into whitespace runs, CJK glyphs, and Latin/ASCII words.
+fn wrap_tokens(paragraph: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let mut whitespace = String::new();
+    let flush_word = |tokens: &mut Vec<String>, word: &mut String| {
+        if !word.is_empty() {
+            tokens.push(std::mem::take(word));
+        }
+    };
+    let flush_space = |tokens: &mut Vec<String>, whitespace: &mut String| {
+        if !whitespace.is_empty() {
+            tokens.push(std::mem::take(whitespace));
+        }
+    };
+    for character in paragraph.chars() {
+        if character.is_whitespace() {
+            flush_word(&mut tokens, &mut word);
+            whitespace.push(character);
+        } else if is_breakable_char(character) {
+            flush_word(&mut tokens, &mut word);
+            flush_space(&mut tokens, &mut whitespace);
+            tokens.push(character.to_string());
+        } else {
+            flush_space(&mut tokens, &mut whitespace);
+            word.push(character);
+        }
+    }
+    flush_word(&mut tokens, &mut word);
+    flush_space(&mut tokens, &mut whitespace);
+    tokens
+}
+
+fn split_word(
+    word: &str,
+    lines: &mut Vec<String>,
+    current: &mut String,
+    limit: f64,
+    font_size: f64,
+    font_weight: u16,
+) {
+    for character in word.chars() {
+        let mut candidate = current.clone();
+        candidate.push(character);
+        if current.is_empty() || measure_text_width(&candidate, font_size, font_weight) <= limit {
+            *current = candidate;
+        } else {
+            lines.push(std::mem::take(current));
+            current.push(character);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,6 +339,34 @@ mod tests {
         );
         assert_eq!(normalize_br_tags("***abc***"), "<b><i>abc</b></i>");
         assert_eq!(normalize_br_tags("**a\nb**"), "**a\nb**");
+    }
+    #[test]
+    fn wraps_english_at_word_boundaries_and_cjk_by_character() {
+        let text = "token budget architecture";
+        let lines = wrap_text(text, 110.0, 13.0, 500);
+        assert!(lines.len() >= 2, "{lines:?}");
+        let expected = ["token", "budget", "architecture"];
+        let word_list: Vec<&str> = lines
+            .iter()
+            .flat_map(|line| line.split_whitespace())
+            .collect();
+        assert_eq!(word_list, expected, "word split mid-token: {lines:?}");
+        for line in &lines {
+            assert!(
+                measure_text_width(line, 13.0, 500) <= 110.0 * 0.78 + 1e-9,
+                "line exceeded safety margin: {line:?}"
+            );
+        }
+        assert_eq!(lines.join(" "), text);
+        let cjk = wrap_text("这是一个很长的中文标签用于测试字符换行", 80.0, 13.0, 500);
+        assert!(cjk.len() >= 2, "{cjk:?}");
+        assert_eq!(cjk.join(""), "这是一个很长的中文标签用于测试字符换行");
+        for line in &cjk {
+            assert!(measure_text_width(line, 13.0, 500) <= 80.0 * 0.78 + 1e-9);
+        }
+        let long_word = wrap_text("Supercalifragilisticexpialidocious", 60.0, 13.0, 500);
+        assert!(long_word.len() > 1);
+        assert_eq!(long_word.join(""), "Supercalifragilisticexpialidocious");
     }
     #[test]
     fn formatting_tags_do_not_change_measurement() {
