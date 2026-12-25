@@ -1395,8 +1395,7 @@ pub fn extract_layout(result: &Value, graph: &Graph) -> Result<PositionedGraph, 
 /// Lay out a flowchart with native ELK; no JavaScript runtime is used.
 pub fn layout_graph(graph: &Graph, opts: &RenderOptions) -> Result<PositionedGraph, String> {
     let input = build_elk_graph(graph, opts)?;
-    let output = elk_layout::layout_json(&input.to_string(), "{}")?;
-    let result: Value = serde_json::from_str(&output).map_err(|e| e.to_string())?;
+    let result = crate::elk::layout_value(input)?;
     extract_layout(&result, graph)
 }
 

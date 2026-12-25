@@ -133,7 +133,7 @@ pub struct PositionedNote {
 static ACTOR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(participant|actor)\s+(\S+?)(?:\s+as\s+(.+))?$").unwrap());
 static NOTE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^Note\s+(left of|right of|over)\s+([^:]+):\s*(.+)$").unwrap()
+    Regex::new(r"^(?i-u:Note)\s+(?i-u:(left of|right of|over))\s+([^:]+):\s*(.+)$").unwrap()
 });
 static BLOCK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(loop|alt|opt|par|critical|break|rect)(?:\s+(.*))?$").unwrap());

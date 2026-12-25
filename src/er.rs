@@ -213,9 +213,7 @@ pub fn elk_input(d: &Diagram) -> Value {
 }
 pub fn layout(source: &str, _options: &RenderOptions) -> Result<PositionedDiagram, String> {
     let d = parse(source)?;
-    let raw: Value =
-        serde_json::from_str(&elk_layout::layout_json(&elk_input(&d).to_string(), "{}")?)
-            .map_err(|e| e.to_string())?;
+    let raw = crate::elk::layout_value(elk_input(&d))?;
     let mut entities = vec![];
     for node in raw["children"].as_array().ok_or("Missing entities")? {
         let entity = d

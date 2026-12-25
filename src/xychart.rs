@@ -132,7 +132,7 @@ pub struct PositionedChart {
 }
 
 static HEADER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^xychart(?:-beta)?(?:\s+(horizontal))?$").unwrap());
+    LazyLock::new(|| Regex::new(r"^(?i-u:xychart)(?:-beta)?(?:\s+(horizontal))?$").unwrap());
 static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^title\s+"([^"]+)"$"#).unwrap());
 static CATEGORIES: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"^x-axis\s+(?:"([^"]*)"\s*)?\[([^\]]+)\]$"#).unwrap());

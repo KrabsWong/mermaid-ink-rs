@@ -11,6 +11,7 @@
 //! It does not claim complete Mermaid syntax compatibility or pixel-identical font
 //! rendering. No JavaScript engine or network access is used at runtime.
 pub mod class;
+mod elk;
 pub mod er;
 pub mod layout;
 pub mod metrics;

@@ -4,8 +4,9 @@ use crate::{metrics::normalize_br_tags, types::*};
 use regex::Regex;
 use std::{collections::BTreeMap, sync::LazyLock};
 
-static HEADER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^(?:graph|flowchart)\s+(TD|TB|LR|BT|RL)\s*$").unwrap());
+static HEADER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?i-u:(?:graph|flowchart))\s+(?i-u:(TD|TB|LR|BT|RL))\s*$").unwrap()
+});
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]+").unwrap());
 static CLASS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^:::([A-Za-z0-9_][A-Za-z0-9_-]*)").unwrap());

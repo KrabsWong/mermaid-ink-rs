@@ -14,10 +14,10 @@ pub const GROUP_HEADER_SIZE: f64 = 12.0;
 static EMOJI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\p{Emoji_Presentation}|\p{Extended_Pictographic}").unwrap());
 static FORMATTING: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)</?(?:b|strong|i|em|u|s|del)\s*>").unwrap());
-static BREAK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<br\s*/?>").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i-u:</?(?:b|strong|i|em|u|s|del))\s*>").unwrap());
+static BREAK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i-u:<br)\s*/?>").unwrap());
 static STRIPPED_TAGS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)</?(?:sub|sup|small|mark)\s*>").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i-u:</?(?:sub|sup|small|mark))\s*>").unwrap());
 static BOLD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\*\*([^\n\r\x{2028}\x{2029}]+?)\*\*").unwrap());
 static ITALIC: LazyLock<Regex> =

@@ -38,7 +38,7 @@ fn stroke_width(style: &Style, default: f64) -> Result<f64, String> {
 }
 
 static FORMATTING: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)<(/)?(b|strong|i|em|u|s|del)\s*>").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i-u:<(/)?(b|strong|i|em|u|s|del))\s*>").unwrap());
 fn line_content(line: &str) -> String {
     let mut out = String::new();
     let mut active = [false; 4];
